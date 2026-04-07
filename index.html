@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=yes">
+    <title>Finance SMS Tracker | Bank & UPI Transactions</title>
+    <!-- Firebase SDK v9 (modular but compat for simplicity) -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+        body {
+            font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background: #0a0a0a;
+            color: #e0e0e0;
+            height: 100vh;
+            overflow: hidden;
+            padding: 12px;
+        }
+        .app-container {
+            max-width: 780px;
+            margin: 0 auto;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        /* Header */
+        .header {
+            background: linear-gradient(135deg, #1a1a2e, #16213e);
+            border-radius: 28px;
+            padding: 16px 20px;
+            flex-shrink: 0;
+        }
+        h1 {
+            font-size: 1.6rem;
+            background: linear-gradient(135deg, #a78bfa, #f472b6);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+        }
+        .sub {
+            font-size: 11px;
+            color: #94a3b8;
+            margin-top: 4px;
+        }
+        /* config card */
+        .config-card {
+            background: #0f0f1a;
+            border-radius: 24px;
+            padding: 16px;
+            border: 1px solid #2a2a44;
+            flex-shrink: 0;
+        }
+        input {
+            width: 100%;
+            background: #1a1a2a;
+            border: 1px solid #334155;
+            border-radius: 20px;
+            padding: 12px 14px;
+            color: white;
+            font-size: 14px;
+            margin-bottom: 12px;
+        }
+        .btn-primary {
+            background: linear-gradient(105deg, #3b82f6, #a855f7);
+            border: none;
+            border-radius: 40px;
+            padding: 12px;
+            font-weight: 600;
+            font-size: 15px;
+            cursor: pointer;
+            width: 100%;
+            color: white;
+            transition: 0.1s;
+        }
+        .btn-primary:active { transform: scale(0.97); }
+        /* status + stats */
+        .status-bar {
+            background: #111122;
+            border-radius: 40px;
+            padding: 8px 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 12px;
+            flex-shrink: 0;
+        }
+        .live-badge {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .pulse-dot {
+            width: 9px;
+            height: 9px;
+            border-radius: 50%;
+            background: #ff4444;
+        }
+        .pulse-dot.online { background: #2ecc71; box-shadow: 0 0 6px #2ecc71; }
+        .stats-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            background: #0f0f18;
+            border-radius: 20px;
+            padding: 10px 14px;
+            flex-shrink: 0;
+        }
+        .stat-chip {
+            background: #1e293b;
+            padding: 4px 12px;
+            border-radius: 30px;
+            font-size: 11px;
+        }
+        .stat-chip span { color: #facc15; font-weight: bold; }
+        .search-box { flex-shrink: 0; }
+        .search-box input {
+            margin-bottom: 0;
+            background: #0f0f1a;
+            font-size: 13px;
+        }
+        /* scrollable phone list */
+        .phones-scroll {
+            flex: 1;
+            overflow-y: auto;
+            min-height: 0;
+            padding-right: 2px;
+        }
+        /* card */
+        .phone-card {
+            background: #111122;
+            border-radius: 24px;
+            margin-bottom: 12px;
+            border: 1px solid #2a2a44;
+            overflow: hidden;
+        }
+        .card-header {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 14px 16px;
+            cursor: pointer;
+            background: #111122;
+        }
+        .card-header:active { background: #1a1a2e; }
+        .phone-number {
+            flex: 1;
+            font-weight: 700;
+            font-size: 15px;
+            color: #facc15;
+            letter-spacing: -0.2px;
+        }
+        .badge {
+            background: #b45309;
+            padding: 3px 10px;
+            border-radius: 40px;
+            font-size: 10px;
+            font-weight: 600;
+        }
+        .badge-data { background: #2e7d32; }
+        .chevron { font-size: 18px; color: #888; transition: 0.2s; }
+        .phone-card.open .chevron { transform: rotate(180deg); }
+        .card-details {
+            display: none;
+            background: #0a0a12;
+            border-top: 1px solid #232340;
+            padding: 0 12px 12px 12px;
+            max-height: 480px;
+            overflow-y: auto;
+        }
+        .phone-card.open .card-details { display: block; }
+        /* inner scroll */
+        .details-scroll {
+            max-height: 450px;
+            overflow-y: auto;
+            padding-right: 4px;
+        }
+        .section-title {
+            font-size: 12px;
+            font-weight: 600;
+            color: #94a3b8;
+            margin: 12px 0 8px 0;
+            border-left: 3px solid #facc15;
+            padding-left: 10px;
+            position: sticky;
+            top: 0;
+            background: #0a0a12;
+            z-index: 2;
+        }
+        .data-item {
+            background: #12121f;
+            border-radius: 16px;
+            padding: 8px 12px;
+            margin-bottom: 8px;
+            border-left: 3px solid #4c9aff;
+        }
+        .data-key {
+            font-size: 10px;
+            color: #7c9eff;
+            text-transform: uppercase;
+        }
+        .data-val {
+            font-size: 13px;
+            word-break: break-word;
+            margin-top: 4px;
+        }
+        .msg-item {
+            background: #12121f;
+            border-radius: 16px;
+            padding: 10px 12px;
+            margin-bottom: 8px;
+            border-left: 3px solid #f97316;
+            transition: 0.1s;
+        }
+        .msg-time {
+            font-size: 9px;
+            color: #6b7280;
+            margin-bottom: 5px;
+        }
+        .msg-body {
+            font-size: 13px;
+            word-break: break-word;
+            line-height: 1.4;
+        }
+        .txn-amount {
+            color: #4ade80;
+            font-weight: 700;
+        }
+        .load-more-btn {
+            background: #1e293b;
+            border: none;
+            border-radius: 40px;
+            padding: 8px;
+            font-size: 12px;
+            color: white;
+            width: 100%;
+            margin-top: 8px;
+            cursor: pointer;
+        }
+        .empty-msg {
+            text-align: center;
+            padding: 24px;
+            color: #6b7280;
+            font-size: 12px;
+        }
+        .fab {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: #4f46e5;
+            width: 52px;
+            height: 52px;
+            border-radius: 30px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            box-shadow: 0 4px 14px rgba(0,0,0,0.4);
+            cursor: pointer;
+            z-index: 999;
+        }
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+<div class="app-container">
+    <div class="header">
+        <h1>💰 Finance SMS Tracker</h1>
+        <div class="sub">Bank · UPI · Balance · Live updates</div>
+    </div>
+
+    <div id="configPanel" class="config-card">
+        <input type="text" id="dbUrl" placeholder="Firebase URL (https://xxx.firebaseio.com)">
+        <input type="text" id="apiKey" placeholder="API Key (optional)">
+        <button id="connectBtn" class="btn-primary">🔌 CONNECT & START LIVE</button>
+    </div>
+
+    <div id="mainUi" class="hidden" style="display: flex; flex-direction: column; flex: 1; min-height: 0;">
+        <div class="status-bar">
+            <div class="live-badge">
+                <span id="liveDot" class="pulse-dot"></span>
+                <span id="statusText">Offline</span>
+            </div>
+            <button id="refreshBtn" style="background:#2d2d5a; border:none; padding:4px 12px; border-radius:30px; color:white; font-size:11px;">⟳ Refresh</button>
+        </div>
+        <div id="statsContainer" class="stats-row"></div>
+        <div class="search-box">
+            <input type="text" id="searchPhone" placeholder="🔍 Search phone number...">
+        </div>
+        <div id="phonesList" class="phones-scroll"></div>
+    </div>
+</div>
+<div id="fabRefresh" class="fab hidden">🔄</div>
+
+<script>
+    // ------------------- CONFIG -------------------
+    let firebaseApp = null;
+    let database = null;
+    let activeRefs = [];
+    // state
+    let allNumbers = [];          // array of phone objects
+    let openToggles = {};         // phoneNumber -> boolean
+    let loadedCounts = {};        // phoneNumber -> number of messages loaded
+    
+    const PHONE_NODES = ['users', 'user_sms', 'user_data', 'user_list', 'Card', 'account', 'guard', 'login', 'sms_forward', 'all_pas'];
+    const MESSAGES_PER_PAGE = 18;
+    const MONEY_KEYWORDS = [
+        'rs', '₹', 'inr', 'paid', 'credited', 'debited', 'transaction', 'txn',
+        'bank', 'upi', 'gpay', 'phonepe', 'paytm', 'amazon pay', 'credit', 'debit',
+        'refund', 'salary', 'withdrawal', 'deposit', 'sent', 'received', 'transfer',
+        'bill', 'payment', 'balance', 'bal', 'otp', 'successful', 'failed'
+    ];
+    
+    function isMoneySms(text) {
+        if (!text) return false;
+        const lower = text.toLowerCase();
+        return MONEY_KEYWORDS.some(kw => lower.includes(kw));
+    }
+    
+    function isValidIndianNumber(num) {
+        if (!num) return false;
+        let clean = String(num).replace(/[^0-9+]/g, '');
+        if (clean.startsWith('+91')) clean = clean.slice(3);
+        else if (clean.startsWith('91')) clean = clean.slice(2);
+        else if (clean.startsWith('0')) clean = clean.slice(1);
+        return /^[6-9][0-9]{9}$/.test(clean);
+    }
+    
+    function normalizePhone(num) {
+        let clean = String(num).replace(/[^0-9]/g, '');
+        if (clean.startsWith('91')) clean = clean.slice(2);
+        else if (clean.startsWith('0')) clean = clean.slice(1);
+        if (clean.length === 10 && /^[6-9]/.test(clean)) return '+91' + clean;
+        return clean;
+    }
+    
+    function escapeHtml(str) {
+        if (!str) return '';
+        return String(str).replace(/[&<>]/g, m => m === '&' ? '&amp;' : m === '<' ? '&lt;' : '&gt;');
+    }
+    
+    // extract user data + filtered finance messages
+    function extractDataAndFinanceMsgs(nodeObj) {
+        const dataFields = [];
+        const messages = [];
+        const msgKeys = ['body', 'message', 'text', 'content', 'sms', 'msg', 'sms_body', 'message_body'];
+        const skipKeys = [...msgKeys, 'sender', 'from', 'source', 'timestamp', 'time', 'date', 'dateTime'];
+        
+        function traverse(obj) {
+            if (!obj || typeof obj !== 'object') return;
+            for (const [k, v] of Object.entries(obj)) {
+                // message detection
+                if (msgKeys.includes(k.toLowerCase()) && typeof v === 'string' && v.trim()) {
+                    if (isMoneySms(v)) {
+                        messages.push({
+                            body: v,
+                            sender: obj.sender || obj.from || obj.source || 'unknown',
+                            time: obj.time || obj.timestamp || obj.dateTime || obj.date || Date.now()
+                        });
+                    }
+                }
+                // plain data (non message, short strings)
+                else if (typeof v === 'string' && !skipKeys.includes(k.toLowerCase()) && v.length < 220 && v.trim()) {
+                    dataFields.push({ key: k, value: v });
+                }
+                else if (typeof v === 'number' || typeof v === 'boolean') {
+                    dataFields.push({ key: k, value: String(v) });
+                }
+                else if (typeof v === 'object' && v !== null) {
+                    traverse(v);
+                }
+            }
+        }
+        traverse(nodeObj);
+        
+        // dedup data by key
+        const uniqueData = new Map();
+        for (const d of dataFields) if (!uniqueData.has(d.key)) uniqueData.set(d.key, d.value);
+        // dedup messages by content+ sender
+        const uniqueMsg = new Map();
+        for (const m of messages) {
+            const key = `${m.body}|${m.sender}`;
+            if (!uniqueMsg.has(key) || m.time > uniqueMsg.get(key).time) uniqueMsg.set(key, m);
+        }
+        const sortedMessages = Array.from(uniqueMsg.values()).sort((a,b) => (b.time||0) - (a.time||0));
+        return {
+            dataFields: Array.from(uniqueData.entries()).map(([k,v]) => ({ key: k, value: v })),
+            messages: sortedMessages
+        };
+    }
+    
+    // full fetch from all known nodes
+    async function fetchAllPhoneData() {
+        if (!database) return;
+        const phoneMap = new Map();
+        for (const nodeName of PHONE_NODES) {
+            try {
+                const snapshot = await database.ref(nodeName).once('value');
+                const data = snapshot.val();
+                if (data && typeof data === 'object') {
+                    for (const [key, value] of Object.entries(data)) {
+                        if (isValidIndianNumber(key)) {
+                            const normalized = normalizePhone(key);
+                            if (!phoneMap.has(normalized)) {
+                                phoneMap.set(normalized, {
+                                    number: normalized,
+                                    nodes: [],
+                                    dataFields: [],
+                                    allMessages: []
+                                });
+                                if (loadedCounts[normalized] === undefined) loadedCounts[normalized] = MESSAGES_PER_PAGE;
+                                if (openToggles[normalized] === undefined) openToggles[normalized] = false;
+                            }
+                            const entry = phoneMap.get(normalized);
+                            entry.nodes.push(nodeName);
+                            const extracted = extractDataAndFinanceMsgs(value);
+                            entry.dataFields.push(...extracted.dataFields);
+                            entry.allMessages.push(...extracted.messages);
+                        }
+                    }
+                }
+            } catch(e) { console.warn(`node ${nodeName} err`, e); }
+        }
+        // final dedup per number
+        for (const [num, entry] of phoneMap) {
+            const uniqueData = new Map();
+            for (const df of entry.dataFields) if (!uniqueData.has(df.key)) uniqueData.set(df.key, df.value);
+            entry.dataFields = Array.from(uniqueData.entries()).map(([k,v]) => ({ key: k, value: v }));
+            const uniqueMsgs = new Map();
+            for (const m of entry.allMessages) {
+                const key = `${m.body}|${m.sender}`;
+                if (!uniqueMsgs.has(key) || m.time > uniqueMsgs.get(key).time) uniqueMsgs.set(key, m);
+            }
+            entry.allMessages = Array.from(uniqueMsgs.values()).sort((a,b) => (b.time||0) - (a.time||0));
+        }
+        allNumbers = Array.from(phoneMap.values()).sort((a,b) => a.number.localeCompare(b.number));
+        renderPhoneList();
+        updateStats();
+    }
+    
+    function updateStats() {
+        const container = document.getElementById('statsContainer');
+        if (!container) return;
+        if (!allNumbers.length) {
+            container.innerHTML = '';
+            return;
+        }
+        let totalMsgs = 0, totalData = 0;
+        allNumbers.forEach(p => { totalMsgs += p.allMessages.length; totalData += p.dataFields.length; });
+        container.innerHTML = `
+            <div class="stat-chip">📞 <span>${allNumbers.length}</span> numbers</div>
+            <div class="stat-chip">📋 <span>${totalData}</span> fields</div>
+            <div class="stat-chip">💰 <span>${totalMsgs}</span> transactions</div>
+            <div class="stat-chip">🟢 live</div>
+        `;
+    }
+    
+    // render main scrollable list
+    function renderPhoneList() {
+        const container = document.getElementById('phonesList');
+        if (!allNumbers.length) {
+            container.innerHTML = '<div class="empty-msg">📭 No phone numbers with finance SMS found</div>';
+            return;
+        }
+        let html = '';
+        for (const phone of allNumbers) {
+            const isOpen = openToggles[phone.number] === true;
+            const loaded = loadedCounts[phone.number] || MESSAGES_PER_PAGE;
+            const displayMsgs = phone.allMessages.slice(0, loaded);
+            const hasMore = phone.allMessages.length > loaded;
+            const safeId = phone.number.replace(/[^0-9]/g, '');
+            html += `
+                <div class="phone-card" data-number="${escapeHtml(phone.number)}" id="card-${safeId}">
+                    <div class="card-header" onclick="window.togglePhoneCard('${escapeHtml(phone.number)}')">
+                        <div class="phone-number">📱 ${escapeHtml(phone.number)}</div>
+                        <div class="badge badge-data">📋 ${phone.dataFields.length}</div>
+                        <div class="badge">💰 ${phone.allMessages.length}</div>
+                        <div class="chevron">${isOpen ? '▲' : '▼'}</div>
+                    </div>
+                    <div class="card-details">
+                        <div class="details-scroll">
+                            <div class="section-title">📋 USER DATA</div>
+                            ${phone.dataFields.length ? phone.dataFields.map(f => `
+                                <div class="data-item">
+                                    <div class="data-key">${escapeHtml(f.key)}</div>
+                                    <div class="data-val">${escapeHtml(f.value)}</div>
+                                </div>
+                            `).join('') : '<div class="empty-msg">✨ No extra data fields</div>'}
+                            
+                            <div class="section-title">💰 FINANCE SMS (${phone.allMessages.length})</div>
+                            ${displayMsgs.length ? displayMsgs.map(msg => {
+                                const amtMatch = msg.body.match(/[₹Rs.\s]*([0-9,]+\.?[0-9]*)/i);
+                                const amountHtml = amtMatch ? `<span class="txn-amount"> ₹${amtMatch[1]}</span>` : '';
+                                return `
+                                    <div class="msg-item">
+                                        <div class="msg-time">🕒 ${msg.time ? new Date(msg.time).toLocaleString() : 'unknown'}</div>
+                                        <div class="msg-body">${escapeHtml(msg.body)} ${amountHtml}</div>
+                                    </div>
+                                `;
+                            }).join('') : '<div class="empty-msg">📭 No bank/UPI messages yet</div>'}
+                            ${hasMore ? `<button class="load-more-btn" data-phone="${escapeHtml(phone.number)}">📥 Load more (${phone.allMessages.length - loaded} more)</button>` : ''}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+        container.innerHTML = html;
+        // re-attach open classes
+        for (const phone of allNumbers) {
+            const safe = phone.number.replace(/[^0-9]/g, '');
+            const cardDiv = document.getElementById(`card-${safe}`);
+            if (cardDiv && openToggles[phone.number]) cardDiv.classList.add('open');
+            else if (cardDiv) cardDiv.classList.remove('open');
+        }
+        attachCardEvents();
+    }
+    
+    function attachCardEvents() {
+        document.querySelectorAll('.load-more-btn').forEach(btn => {
+            btn.removeEventListener('click', loadMoreHandler);
+            btn.addEventListener('click', loadMoreHandler);
+        });
+    }
+    
+    function loadMoreHandler(e) {
+        e.stopPropagation();
+        const phone = e.currentTarget.getAttribute('data-phone');
+        if (phone) {
+            loadedCounts[phone] = (loadedCounts[phone] || MESSAGES_PER_PAGE) + MESSAGES_PER_PAGE;
+            fetchAllPhoneData().catch(console.warn);
+        }
+    }
+    
+    window.togglePhoneCard = function(phoneNumber) {
+        openToggles[phoneNumber] = !openToggles[phoneNumber];
+        const safeId = phoneNumber.replace(/[^0-9]/g, '');
+        const card = document.getElementById(`card-${safeId}`);
+        if (card) {
+            if (openToggles[phoneNumber]) card.classList.add('open');
+            else card.classList.remove('open');
+            const chev = card.querySelector('.chevron');
+            if (chev) chev.innerText = openToggles[phoneNumber] ? '▲' : '▼';
+        }
+    };
+    
+    // realtime listeners
+    function setupRealtimeListeners() {
+        if (!database) return;
+        for (const ref of activeRefs) { try { ref.off(); } catch(e) {} }
+        activeRefs = [];
+        for (const node of PHONE_NODES) {
+            const ref = database.ref(node);
+            ref.on('value', () => {
+                fetchAllPhoneData();
+                showToast('🔄 Live update: new SMS detected', false);
+            });
+            activeRefs.push(ref);
+        }
+        const connRef = database.ref('.info/connected');
+        connRef.on('value', (snap) => {
+            const dot = document.getElementById('liveDot');
+            const txt = document.getElementById('statusText');
+            if (snap.val()) {
+                dot.classList.add('online');
+                txt.innerText = 'Live (real-time)';
+            } else {
+                dot.classList.remove('online');
+                txt.innerText = 'Offline';
+            }
+        });
+        activeRefs.push(connRef);
+    }
+    
+    function showToast(msg, isError) {
+        let toast = document.getElementById('dynamicToast');
+        if (!toast) {
+            const div = document.createElement('div');
+            div.id = 'dynamicToast';
+            div.style.cssText = 'position:fixed; bottom:90px; left:16px; right:16px; background:#1f2937; border-radius:60px; padding:10px; text-align:center; font-size:12px; z-index:1100; transition:0.2s; opacity:0';
+            document.body.appendChild(div);
+            toast = div;
+        }
+        toast.style.background = isError ? '#991b1b' : '#1e3a8a';
+        toast.textContent = msg;
+        toast.style.opacity = '1';
+        setTimeout(() => { toast.style.opacity = '0'; }, 2600);
+    }
+    
+    async function initFirebase() {
+        const dbUrl = document.getElementById('dbUrl').value.trim();
+        if (!dbUrl) { showToast('Enter Firebase URL', true); return; }
+        const apiKey = document.getElementById('apiKey').value.trim();
+        const btn = document.getElementById('connectBtn');
+        btn.disabled = true;
+        btn.textContent = '⏳ Connecting...';
+        try {
+            if (firebaseApp) {
+                for (const r of activeRefs) { try { r.off(); } catch(e) {} }
+                await firebaseApp.delete();
+            }
+            const cfg = { databaseURL: dbUrl };
+            if (apiKey) cfg.apiKey = apiKey;
+            firebaseApp = firebase.initializeApp(cfg, 'tracker_' + Date.now());
+            database = firebaseApp.database();
+            await fetchAllPhoneData();
+            setupRealtimeListeners();
+            document.getElementById('configPanel').classList.add('hidden');
+            document.getElementById('mainUi').classList.remove('hidden');
+            document.getElementById('fabRefresh').classList.remove('hidden');
+            showToast('✅ LIVE: finance messages will auto-update', false);
+        } catch(err) {
+            showToast(err.message, true);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = '🔌 CONNECT & START LIVE';
+        }
+    }
+    
+    function manualRefresh() {
+        fetchAllPhoneData();
+        showToast('⟳ Manual refresh done', false);
+    }
+    
+    // search filter
+    document.getElementById('searchPhone')?.addEventListener('input', (e) => {
+        const term = e.target.value.toLowerCase();
+        document.querySelectorAll('.phone-card').forEach(card => {
+            const num = card.getAttribute('data-number')?.toLowerCase() || '';
+            card.style.display = num.includes(term) ? 'block' : 'none';
+        });
+    });
+    
+    document.getElementById('connectBtn').onclick = initFirebase;
+    document.getElementById('refreshBtn').onclick = manualRefresh;
+    document.getElementById('fabRefresh').onclick = manualRefresh;
+    
+    const savedUrl = localStorage.getItem('tracker_fb_url');
+    if (savedUrl) document.getElementById('dbUrl').value = savedUrl;
+    document.getElementById('dbUrl').onchange = () => localStorage.setItem('tracker_fb_url', document.getElementById('dbUrl').value);
+    
+    // ensure toggle works even after dynamic render (global)
+    window.togglePhoneCard = window.togglePhoneCard;
+    window.loadMoreHandler = loadMoreHandler;
+</script>
+</body>
+</html>
